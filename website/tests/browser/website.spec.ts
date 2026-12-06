@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const guides: Record<string, { title: string }> = read('../../../packages/uxor/resources/guides.json');
+const guides: Record<string, { title: string }> = read('../../resources/guides.json');
 const guideSlugs = Object.keys(guides);
 const kit = read('../../../manifest.json');
 const examples: Record<string, string[]> = JSON.parse(execFileSync(process.env.PHP_BINARY ?? 'php', [
@@ -81,21 +81,18 @@ for (const path of pages) {
     });
 }
 
-test('the index offers Composer first, the recipe catalog, and a link to the demo app\'s own site', async ({ page }) => {
+test('the index offers Install first, the recipe catalog, and a link to the demo app\'s own site', async ({ page }) => {
     await page.goto('./');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(kit.name);
     const catalog = page.getByTestId('recipe-list');
     expect((await catalog.getByRole('link').allTextContents()).map((s) => s.trim()).sort()).toEqual(recipes);
     const hero = page.getByRole('heading', { level: 1 }).locator('xpath=ancestor::section[1]');
     const primary = hero.getByRole('link').first();
-    await expect(primary).toHaveAccessibleName('Get started with Composer');
-    await expect(primary).toHaveAttribute('href', '/uxor/composer/');
+    await expect(primary).toHaveAccessibleName('Get started');
+    await expect(primary).toHaveAttribute('href', '/uxor/install/');
     const browse = hero.getByRole('link', { name: 'Browse the recipes' });
     const demo = hero.getByRole('link', { name: 'Open the demo app' });
     await expect(browse).toHaveAttribute('href', /#recipes$/);
-    // The demo app is its own site and the kit's site holds no copy of it. Its address has one home
-    // (website/src/Website.php), so this checks what the links do with it, not the address itself. In production
-    // both sites share an origin and differ only by path; the demo app's path also begins with /uxor.
     const demoSite = await demo.getAttribute('href');
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Demo app', exact: true })).toHaveAttribute('href', demoSite ?? '');
     expect(demoSite, 'the demo app link is an absolute https address').toMatch(/^https:\/\/[^/]/);
@@ -105,19 +102,9 @@ test('the index offers Composer first, the recipe catalog, and a link to the dem
     expect(await demo.getAttribute('class')).toBe(secondary);
     expect(await primary.getAttribute('class')).not.toBe(secondary);
     await expect(hero).toContainText('Symfony UX Toolkit');
-    await expect(hero).toContainText('Mate');
-    await expect(hero).toContainText('headless Chromium');
     await page.locator('#install').getByRole('link', { name: 'configured for Symfony UX Toolkit' }).click();
     await expect(page).toHaveURL(/\/uxor\/install\/$/);
     await expect(page.locator('main')).toContainText('php bin/console ux:install');
-    await page.goBack();
-
-    await primary.click();
-    await expect(page).toHaveURL(/\/uxor\/composer\/$/);
-    const developmentInstall = page.locator('pre code').filter({ hasText: /composer require --dev/ });
-    await expect(developmentInstall).toHaveCount(1);
-    await expect(developmentInstall).toHaveText(/^composer require --dev ['"]?xormania\/uxor(?::[^'"\s]+)?['"]?\s*$/);
-    await expect(page.locator('pre code').filter({ hasText: 'vendor/bin/mate tools:call uxor_catalog' })).toBeVisible();
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -128,13 +115,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
             const nav = page.getByRole('navigation', { name: 'Main' });
             for (const width of [320, 390]) {
                 await page.setViewportSize({ width, height: 844 });
-                for (const name of ['Composer Dev Package', 'UXor Symfony UX Toolkit', 'Guides', 'Recipes', 'Demo app', 'GitHub']) {
+                for (const name of ['Install', 'Docs', 'Changelog']) {
                     const link = nav.getByRole('link', { name, exact: true });
                     await expect(link).toBeVisible();
                     const bounds = (await link.boundingBox())!;
                     expect(bounds.x).toBeGreaterThanOrEqual(0);
                     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
                 }
+                const menuToggle = nav.locator('.nav-toggle');
+                await expect(menuToggle).toBeVisible();
+                await menuToggle.click();
+                await expect(menuToggle).toHaveAttribute('aria-expanded', 'true');
+                for (const name of ['Guides', 'Recipes', 'Demo app', 'GitHub']) {
+                    const link = nav.getByRole('link', { name, exact: true });
+                    await expect(link).toBeVisible();
+                    const bounds = (await link.boundingBox())!;
+                    expect(bounds.x).toBeGreaterThanOrEqual(0);
+                    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+                }
+                await menuToggle.click();
+                await expect(menuToggle).toHaveAttribute('aria-expanded', 'false');
             }
             for (const path of ['', 'r/button/', 'r/data-table/']) {
                 await page.goto(path || './');
@@ -150,7 +150,7 @@ test('the public guide directory connects every registered guide to its portable
     const llms = await (await request.get('llms.txt')).text();
     await page.goto('./');
     const directory = page.locator('#guides');
-    expect(guideSlugs).toEqual(expect.arrayContaining(['composer', 'advanced', 'configuration', 'agent-onboarding', 'application-testing', 'install', 'guide']));
+    expect(guideSlugs).toEqual(expect.arrayContaining(['install', 'docs', 'changelog', 'application-testing']));
     for (const [slug, { title }] of Object.entries(guides)) {
         await expect(directory.getByRole('link', { name: title, exact: true })).toHaveAttribute('href', `/uxor/${slug}/`);
         const markdown = await request.get(`${slug}.md`);
@@ -163,30 +163,16 @@ test('the public guide directory connects every registered guide to its portable
         expect(sitemap).toContain(`<loc>${publicSite}/${slug}/</loc>`);
         expect(llms.split(`(${publicSite}/${slug}.md)`)).toHaveLength(2);
     }
-});
-
-test('the published configuration tables show the release requirements and provider image defaults', async ({ page, request }) => {
-    const launcher = fileURLToPath(new URL('../../../packages/uxor/bin/uxor-mago', import.meta.url));
-    await page.goto('configuration/');
-    const markdown = await (await request.get('configuration.md')).text();
-    const composer = read('../../../composer.json');
-    const requirement = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'symfony/console', exact: true }) });
-    await expect(requirement.getByRole('cell')).toHaveCount(2);
-    await expect(requirement.getByRole('cell').nth(1)).toHaveText(composer.require['symfony/console']);
-    for (const [provider, label] of [['cli', 'Mago CLI'], ['serena', 'Serena']]) {
-        const image = execFileSync('sh', [launcher, 'image', provider], {
-            encoding: 'utf8', env: { ...process.env, UXOR_MAGO_IMAGE: '' },
-        }).trim();
-        const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: label, exact: true }) });
-        await expect(row.getByRole('cell', { name: image, exact: true })).toBeVisible();
-        expect(markdown).toContain('| ' + label + ' | `' + image + '` |');
-    }
+    const legacyGuide = await request.get('guide/');
+    expect(legacyGuide.status()).toBe(200);
+    expect(await legacyGuide.text()).toContain(`href="${publicSite}/docs/"`);
+    expect((await request.get('guide.md')).status()).toBe(200);
 });
 
 test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
 
-    test('a visitor can skip to the content and navigate both products and the guide directory on a phone', async ({ page }) => {
+    test('a visitor can skip to the content and navigate the guide directory on a phone', async ({ page }) => {
         await page.setViewportSize({ width: 320, height: 640 });
         await page.goto('./');
         await page.keyboard.press('Tab');
@@ -195,7 +181,7 @@ test.describe('without JavaScript', () => {
         await expect(page.locator('main')).toBeFocused();
         const nav = page.getByRole('navigation', { name: 'Main' });
         for (const [name, path] of [
-            ['Composer Dev Package', '/uxor/composer/'], ['UXor Symfony UX Toolkit', '/uxor/guide/'], ['Guides', '/uxor/#guides'],
+            ['Install', '/uxor/install/'], ['Docs', '/uxor/docs/'], ['Changelog', '/uxor/changelog/'], ['Guides', '/uxor/#guides'],
         ]) {
             const link = nav.getByRole('link', { name, exact: true });
             await expect(link).toHaveAttribute('href', path);
@@ -203,16 +189,16 @@ test.describe('without JavaScript', () => {
             await expect(page).toHaveURL((url) => url.pathname + url.hash === path);
         }
         const directory = page.locator('#guides');
-        await directory.getByRole('link', { name: guides['configuration'].title, exact: true }).click();
-        await expect(page).toHaveURL(/\/configuration\/$/);
+        await directory.getByRole('link', { name: guides['application-testing'].title, exact: true }).click();
+        await expect(page).toHaveURL(/\/application-testing\/$/);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        await expect(page.getByRole('link', { name: 'This guide as Markdown' })).toHaveAttribute('href', '/uxor/configuration.md');
+        await expect(page.getByRole('link', { name: 'This guide as Markdown' })).toHaveAttribute('href', '/uxor/application-testing.md');
     });
 
     for (const width of [320, 1280]) {
         test(`a reader can use the chapter contents with the keyboard at ${width}px`, async ({ page }) => {
             await page.setViewportSize({ width, height: 800 });
-            await page.goto('advanced/');
+            await page.goto('docs/');
             const toc = page.getByRole('navigation', { name: 'On this page' });
             await expect(toc).toBeVisible();
             if (width === 320) {
@@ -245,7 +231,7 @@ test('the reader can change theme with the keyboard and retain it on another pag
     await toggle.focus();
     await page.keyboard.press('Enter');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    await page.goto('composer/');
+    await page.goto('install/');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await toggle.focus();
     await page.keyboard.press('Space');
@@ -293,8 +279,17 @@ test.describe('recipe README links without JavaScript', () => {
 test('the site publishes SEO and AEO discovery files with streamlined assets', async ({ page, request }) => {
     await page.goto('./');
     await expect(page.locator('head link[rel="stylesheet"]')).toHaveCount(1);
-    await expect(page.locator('head script[src][defer]')).toHaveCount(1);
+    await expect(page.locator('head script[type="module"][src]')).toHaveCount(1);
     await expect(page.locator('head link[rel="preload"][as="image"][type="image/webp"]')).toHaveCount(1);
+    await expect(page.locator('img[alt=""]')).toHaveCount(0);
+
+    // Progressive recipe catalog search and code copy buttons work cleanly for human visitors
+    await page.fill('#recipe-filter-input', 'forgot-password');
+    await expect(page.locator('#recipes .card:not([hidden])')).toHaveCount(1);
+    await expect(page.locator('#recipes .card:not([hidden]) .recipe-link')).toHaveText('forgot-password');
+    await page.fill('#recipe-filter-input', '');
+    await expect(page.locator('#recipes .card:not([hidden])')).toHaveCount(recipes.length);
+    await expect(page.locator('#install .copy-btn')).toHaveText('Copy');
 
     const jsonLd = await page.locator('head script[type="application/ld+json"]').textContent();
     const parsed = JSON.parse(jsonLd ?? '{}');
@@ -314,5 +309,12 @@ test('the site publishes SEO and AEO discovery files with streamlined assets', a
     const catalogResponse = await request.get('recipes.json');
     expect(catalogResponse.status()).toBe(200);
     const catalog = await catalogResponse.json();
+    expect(catalog.entryPoints).toEqual({
+        home: 'https://xormania.github.io/uxor/',
+        install: 'https://xormania.github.io/uxor/install/',
+        docs: 'https://xormania.github.io/uxor/docs/',
+        changelog: 'https://xormania.github.io/uxor/changelog/',
+        llms: 'https://xormania.github.io/uxor/llms.txt',
+    });
     expect(catalog.recipes.map((r: { name: string }) => r.name).sort()).toEqual(recipes);
 });

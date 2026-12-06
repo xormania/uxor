@@ -5,10 +5,29 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseTarEntries } from '../check-kit-archive.mjs';
+import {
+    COMPANION_POLICY,
+    companionDocsPolicyProblems,
+    loadTrackedMarkdown,
+    validateCompanionLiveState,
+} from '../check-companions.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-test('the test inventory diagnoses a missing consumer browser or runtime check', (t) => {
+const MOVING_REF_URL_RE = /https?:\/\/(?:github\.com\/xormania\/uxor\/(?:blob|tree|raw)|raw\.githubusercontent\.com\/xormania\/uxor)\/(?:main|master|dev|HEAD)(?:\/|\b)/gi;
+
+function movingRefViolations(files) {
+    const violations = [];
+    for (const [path, text] of files) {
+        for (const match of text.matchAll(MOVING_REF_URL_RE)) {
+            violations.push(`${path}: ${match[0]}`);
+        }
+    }
+    return violations;
+}
+
+test('the test inventory diagnoses a missing cited tool script', (t) => {
     const scratch = mkdtempSync(join(tmpdir(), 'uxor-inventory-test-'));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const checkout = join(scratch, 'checkout');
@@ -28,13 +47,13 @@ test('the test inventory diagnoses a missing consumer browser or runtime check',
     const baseline = verify();
     assert.equal(baseline.status, 0, baseline.stderr);
     const checks = [
-        'packages/uxor/dev/e2e/customer-workflow.spec.mjs',
-        'packages/uxor/dev/check-workflow-runtime.php',
+        'tools/security-policy.mjs',
+        'tools/tests/ci-changes.sh',
     ];
     for (const path of checks) rmSync(join(checkout, path));
 
     const absent = verify();
-    assert.notEqual(absent.status, 0, 'inventory verification rejects missing consumer checks');
+    assert.notEqual(absent.status, 0, 'inventory verification rejects missing cited scripts');
     for (const path of checks) {
         assert.ok(absent.stderr.includes(path), `the diagnostic names ${path}:\n${absent.stderr}`);
     }
@@ -80,32 +99,148 @@ test('the kit archive contains the relative inline link and image targets of its
     assert.deepEqual(broken, [], 'relative links and images work when browsing the distribution archive');
 });
 
-test('top-level README security claims stay aligned with layouts CSP nonces, trusted input and versioned bundle links', () => {
+test('top-level README security claims stay aligned with layouts CSP nonces and trusted input', () => {
     const baseLayout = readFileSync(join(root, 'layouts/templates/layouts/base.html.twig'), 'utf8');
     const hasInlineLayoutScript = /<script\b/.test(baseLayout) || /importmap\s*\(/.test(baseLayout);
     assert.ok(hasInlineLayoutScript, 'layouts/base.html.twig still carries the inline theme/importmap scripts');
 
-    for (const rel of ['README.md', 'packages/uxor/resources/uxor/docs/README.md']) {
-        const text = readFileSync(join(root, rel), 'utf8');
-        assert.doesNotMatch(
-            text,
-            /(?<!component )recipes emit (?:zero|no) inline scripts/i,
-            `${rel} must scope inline-script claims to component recipes rather than all recipes`,
-        );
-        assert.match(text, /csp_script_nonce/, `${rel} must disclose layouts CSP nonce setup`);
-        assert.match(text, /layouts\/README\.md#content-security-policy/, `${rel} must link to the layouts CSP contract`);
-        assert.match(text, /trusted input/i, `${rel} must disclose the trusted-input boundary for props and attribute names`);
-    }
-
-    const bundledReadme = readFileSync(join(root, 'packages/uxor/resources/uxor/docs/README.md'), 'utf8');
+    const text = readFileSync(join(root, 'README.md'), 'utf8');
     assert.doesNotMatch(
-        bundledReadme,
-        /https:\/\/xormania\.github\.io\/uxor\/(?:llms(?:-full)?\.txt|recipes\.json)\b/i,
-        'bundled README must not link agents to unversioned live-site endpoints',
+        text,
+        /(?<!component )recipes emit (?:zero|no) inline scripts/i,
+        'README.md must scope inline-script claims to component recipes rather than all recipes',
     );
-    assert.doesNotMatch(
-        bundledReadme,
-        /https:\/\/github\.com\/xormania\/uxor\/(?:blob|tree)\/(?:main|master|dev|HEAD)\//,
-        'bundled README must pin repository links to the release ref',
+    assert.match(text, /csp_script_nonce/, 'README.md must disclose layouts CSP nonce setup');
+    assert.match(text, /layouts\/README\.md#content-security-policy/, 'README.md must link to the layouts CSP contract');
+    assert.match(text, /trusted input/i, 'README.md must disclose the trusted-input boundary for props and attribute names');
+    assert.match(text, /INSTALL\.md#security-and-trusted-input/, 'README.md must link trusted-input guidance inside the shipped archive');
+});
+
+test('shipped kit archive markdown contains no moving-ref links to main, dev or HEAD', () => {
+    const tarBuffer = execFileSync('git', ['archive', '--format=tar', 'HEAD'], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+    const archivedMarkdown = [];
+    for (const entry of parseTarEntries(tarBuffer)) {
+        if (entry.typeflag === '0' && entry.name.endsWith('.md') && entry.content) {
+            archivedMarkdown.push([entry.name, entry.content.toString('utf8')]);
+        }
+    }
+    assert.ok(archivedMarkdown.some(([name]) => name === 'README.md'), 'README.md is checked from archive');
+    assert.ok(archivedMarkdown.some(([name]) => name === 'INSTALL.md'), 'INSTALL.md is checked from archive');
+
+    // Also check working-tree README.md and INSTALL.md before commit so local edits fail immediately.
+    const workingEntryDocs = ['README.md', 'INSTALL.md'].map((name) => [name, readFileSync(join(root, name), 'utf8')]);
+    assert.deepEqual(movingRefViolations(workingEntryDocs), [], 'working-tree shipped entry docs must not link moving refs');
+    assert.deepEqual(movingRefViolations(archivedMarkdown), [], 'exported archive markdown must not link moving refs');
+
+    // Mutation cases proving every moving-ref form is rejected.
+    const samples = [
+        'https://github.com/xormania/uxor/blob/main/FOR-AGENTS.md',
+        'https://github.com/xormania/uxor/raw/main/docs/RECIPES.md',
+        'https://github.com/xormania/uxor/blob/dev/docs/GUIDE.md',
+        'https://github.com/xormania/uxor/blob/HEAD/SECURITY.md',
+        'https://raw.githubusercontent.com/xormania/uxor/main/docs/RECIPES.md',
+        'https://raw.githubusercontent.com/xormania/uxor/dev/FOR-AGENTS.md',
+        'https://raw.githubusercontent.com/xormania/uxor/HEAD/INSTALL.md',
+    ];
+    for (const url of samples) {
+        const hits = movingRefViolations([['README.md', `See [doc](${url}).\n`]]);
+        assert.equal(hits.length, 1, `expected moving-ref rejection for ${url}`);
+    }
+});
+
+test('companion-tooling docs structurally bind per-companion identity, security disclosure, provenance and reject retired identities across all tracked Markdown', () => {
+    const docsByPath = loadTrackedMarkdown(root);
+    assert.ok(docsByPath.has('AGENTS.md'), 'tracked Markdown scan includes AGENTS.md');
+    assert.ok(docsByPath.has('INSTALL.md'), 'tracked Markdown scan includes INSTALL.md');
+    assert.ok(docsByPath.has('SECURITY.md'), 'tracked Markdown scan includes SECURITY.md');
+    assert.deepEqual(companionDocsPolicyProblems(docsByPath), []);
+
+    // Mutation cases: per-row/entry binding, cross-row swap, legacy/mixed identity, unlinked AGENTS.md, and stale version-matched claim.
+    const mutate = (path, transform) => {
+        const copy = new Map(docsByPath);
+        copy.set(path, transform(copy.get(path)));
+        return companionDocsPolicyProblems(copy).join('\n');
+    };
+    assert.match(mutate('INSTALL.md', (s) => s.replaceAll('https://github.com/xormania/uxor-companion', 'https://example.invalid')), /row for xormania\/uxor missing canonical source/);
+    assert.match(mutate('INSTALL.md', (s) => s.replaceAll('https://packagist.org/packages/xormania/php-xor', 'https://example.invalid')), /row for xormania\/php-xor missing Packagist registry/);
+    assert.match(
+        mutate('INSTALL.md', (s) => s
+            .replace('https://github.com/xormania/uxor-companion/security/advisories/new', '__SWAP__')
+            .replace('https://github.com/xormania/php-xor/security/advisories/new', 'https://github.com/xormania/uxor-companion/security/advisories/new')
+            .replace('__SWAP__', 'https://github.com/xormania/php-xor/security/advisories/new')),
+        /row for xormania\/uxor missing private security disclosure/,
+        'swapping URLs across companion rows must fail structural per-row verification',
+    );
+    assert.match(mutate('SECURITY.md', (s) => s.replaceAll('https://github.com/xormania/uxor-companion/security/advisories/new', 'https://example.invalid')), /entry for xormania\/uxor missing private security disclosure/);
+    assert.match(mutate('SECURITY.md', (s) => s.replaceAll('https://github.com/xormania/uxor-companion/security/advisories/new', 'https://evil.example/?next=https://github.com/xormania/uxor-companion/security/advisories/new')), /entry for xormania\/uxor missing private security disclosure/);
+    assert.match(mutate('INSTALL.md', (s) => s.replaceAll('inputs_sha256', 'omitted')), /provenance/);
+    assert.match(mutate('README.md', (s) => `${s}\nUse the version-matched bundled references.\n`), /version-matched/);
+    assert.match(mutate('docs/TESTING.md', () => 'Install `xormania/php-xor` to run browser diagnostics.\n'), /without linking its trust\/security handoff/);
+    assert.match(mutate('AGENTS.md', () => 'Install `xormania/php-xor` for Mago.\n'), /AGENTS\.md advertises executable companion tooling without linking/);
+    assert.match(mutate('AGENTS.md', (s) => `${s}\nRun \`vendor/bin/symfony-dev-browser\` to debug.\n`), /retired companion identity/);
+    assert.match(mutate('docs/APPLICATION-TESTING.md', (s) => `${s}\nConfigure \`extra.symfony-dev\`.\n`), /retired companion identity/);
+    // Narrow migration-history exception applies only to non-instructional historical docs with explicit framing.
+    assert.equal(
+        mutate('CHANGELOG.md', (s) => `${s}\n- Note: \`xormania/php-xor\` was formerly named \`xormania/symfony-dev\`.\n`),
+        '',
+    );
+    assert.match(
+        mutate('CHANGELOG.md', (s) => `${s}\n- Run \`vendor/bin/symfony-dev setup\`.\n`),
+        /retired companion identity/,
+    );
+});
+
+test('static companion live-readiness validator catches composer.json drift, unmerged commits, missing Packagist records, and disabled private reporting', () => {
+    const phpXor = COMPANION_POLICY.find((entry) => entry.packageName === 'xormania/php-xor');
+    const uxor = COMPANION_POLICY.find((entry) => entry.packageName === 'xormania/uxor');
+    assert.ok(phpXor && uxor);
+
+    const validPhpXor = {
+        composerJson: {
+            name: 'xormania/php-xor',
+            type: 'composer-plugin',
+            bin: ['bin/php-xor', 'bin/php-xor-mago', 'bin/php-xor-browser'],
+            extra: { class: 'Xormania\\PhpXor\\Composer\\Plugin' },
+            support: { source: 'https://github.com/xormania/php-xor' },
+        },
+        defaultBranchCompare: { status: 'ahead' },
+        packagistJson: { package: { name: 'xormania/php-xor', repository: 'https://github.com/xormania/php-xor.git', abandoned: false } },
+        privateReportingJson: { enabled: true },
+    };
+    assert.deepEqual(validateCompanionLiveState(phpXor, validPhpXor), []);
+
+    assert.match(
+        validateCompanionLiveState(phpXor, {
+            ...validPhpXor,
+            composerJson: { ...validPhpXor.composerJson, name: 'xormania/symfony-dev', bin: ['bin/symfony-dev'] },
+        }).join('\n'),
+        /pinned composer\.json name is "xormania\/symfony-dev"/,
+    );
+    assert.match(
+        validateCompanionLiveState(phpXor, { ...validPhpXor, defaultBranchCompare: { status: 'diverged' } }).join('\n'),
+        /is not on main/,
+    );
+    assert.match(
+        validateCompanionLiveState(phpXor, { ...validPhpXor, packagistJson: null }).join('\n'),
+        /Packagist package metadata unavailable/,
+    );
+    assert.match(
+        validateCompanionLiveState(phpXor, { ...validPhpXor, privateReportingJson: { enabled: false } }).join('\n'),
+        /private vulnerability reporting is not enabled/,
+    );
+    assert.match(
+        validateCompanionLiveState(uxor, {
+            composerJson: {
+                name: 'xormania/uxor',
+                type: 'library',
+                bin: ['bin/uxor'],
+                support: { source: 'https://github.com/xormania/uxor-companion' },
+                suggest: { 'xormania/symfony-dev': 'stale' },
+            },
+            defaultBranchCompare: { status: 'identical' },
+            packagistJson: { package: { name: 'xormania/uxor', repository: 'https://github.com/xormania/uxor-companion' } },
+            privateReportingJson: { enabled: true },
+        }).join('\n'),
+        /still references retired xormania\/symfony-dev/,
     );
 });

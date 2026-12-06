@@ -23,7 +23,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  */
 final class GuideDocs
 {
-    private const REPOSITORY_DOC_PREFIX = 'https://github.com/xormania/uxor/blob/main/';
+    private const REPOSITORY_DOC_PREFIX = 'https://github.com/xormania/uxor/blob/';
 
     /** @var array<string, array{section: string, file: string, title: string, description: string}> */
     private readonly array $guides;
@@ -33,7 +33,7 @@ final class GuideDocs
         private readonly RecipeDocs $recipes,
         private readonly UrlGeneratorInterface $urls,
     ) {
-        $guides = json_decode((new Filesystem())->readFile($kitDir.'/packages/uxor/resources/guides.json'), true, flags: \JSON_THROW_ON_ERROR);
+        $guides = json_decode((new Filesystem())->readFile($kitDir.'/website/resources/guides.json'), true, flags: \JSON_THROW_ON_ERROR);
         foreach ($guides as $slug => $guide) {
             if (!preg_match('/^[a-z][a-z0-9-]*$/D', (string) $slug) || in_array($slug, ['r', 'preview', 'assets', 'website-assets'], true)
                 || !isset($guide['file'], $guide['title'], $guide['description'], $guide['section']) || !is_string($guide['section']) || '' === trim($guide['section'])) {

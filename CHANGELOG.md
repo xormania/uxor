@@ -10,6 +10,29 @@ versions and when each was published. See the [release policy](CONTRIBUTING.md#r
 
 ## [Unreleased]
 
+## [0.3.8]
+
+### Changed
+
+- Split the Composer companion package (`xormania/uxor`) and generic Symfony developer tooling (`xormania/php-xor`)
+  out of this repository into standalone repositories so `xormania/uxor` ships only the Symfony UX Toolkit kit,
+  linting natively on `git archive HEAD` with zero Composer or provider coupling.
+- Updated `README.md`, `website/assets/og-image.jpg`, contributor skills, and repository testing documentation to
+  remove stale pre-split package and consumer-harness context.
+- Upgraded the static documentation website (`website/`) and GitHub Pages verification to match the four-URL entry
+  contract (`/`, `/install/`, `/docs/`, `/changelog/`, plus `/llms.txt` and backward-compatible `/guide/` redirect),
+  serve `site.<hash>.js` as a compact single-line ES module with non-empty image `alt` text, and add zero-CLS
+  responsive mobile navigation, cross-document CSS View Transitions, hover/focus link prefetching, live recipe search,
+  copy buttons, TOC scroll-spy, heading permalinks, reading progress bar, and back-to-top navigation while keeping
+  static HTML and AEO exports clean for crawlers and coding agents.
+
+### Security
+
+- Pin shipped `README.md` and `INSTALL.md` operational and security documentation links to immutable release refs (and
+  in-archive relative targets for trusted-input guidance), enforce a fail-closed kit release archive allowlist in CI
+  (`tools/check-kit-archive.mjs`), and document canonical source, Packagist registry, private security disclosure, and
+  reference provenance for the independent `xormania/uxor` and `xormania/php-xor` companion packages.
+
 ## [0.3.7]
 
 ### Added
@@ -555,7 +578,8 @@ versions and when each was published. See the [release policy](CONTRIBUTING.md#r
 - `layouts`: base, app (sidebar, navbar, page header, toasts), auth, settings, error and blank.
 - Blocks: `dashboard-home`, `login`, `signup`, `forgot-password`, `settings-profile`, `not-found`.
 
-[Unreleased]: https://github.com/xormania/uxor/compare/0.3.7...HEAD
+[Unreleased]: https://github.com/xormania/uxor/compare/0.3.8...HEAD
+[0.3.8]: https://github.com/xormania/uxor/compare/0.3.7...0.3.8
 [0.3.7]: https://github.com/xormania/uxor/compare/0.3.6...0.3.7
 [0.3.6]: https://github.com/xormania/uxor/compare/0.3.5...0.3.6
 [0.3.5]: https://github.com/xormania/uxor/compare/0.3.2...0.3.5

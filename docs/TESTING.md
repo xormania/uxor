@@ -1,6 +1,6 @@
 # Testing patterns
 
-This contributor reference covers the website, the demo-based component tests, the independent Composer consumer and repository CI. For a Symfony application using the kit, start with [Testing an application using UXor](APPLICATION-TESTING.md).
+This contributor reference covers the website, the demo-based component tests and repository CI. For a Symfony application using the kit, start with [Testing an application using UXor](APPLICATION-TESTING.md).
 Individual patterns below can be adapted to that application's runtime and tests; UXor's fixture paths, governance,
 CI jobs and release procedures do not become application requirements.
 
@@ -899,11 +899,11 @@ page tests (a page links the built CSS). PHPStan checks the tests with its PHPUn
 
 ### Kit PHP
 
-This job catches PHP syntax errors in the kit, demo, package and tooling. It also compiles the kit and demo Twig templates, including templates that PHPUnit never renders. The website job checks the website’s own PHP and templates.
+This job catches PHP syntax errors in the kit, demo and tooling. It also compiles the kit and demo Twig templates, including templates that PHPUnit never renders. The website job checks the website’s own PHP and templates.
 
 CI's *Kit PHP* job runs, in order:
 
-1. **Syntax:** `php -l` on tracked PHP files outside `website/` (the recipes, the demo and its tests, the package, the tools
+1. **Syntax:** `php -l` on tracked PHP files outside `website/` (the recipes, the demo and its tests, the tools
    and their fixtures) and the PHP scripts without an extension (`bin/console`, `tools/sync-demo`…), in about a second;
    it lists every file that fails, not only the first.
 2. **Install the demo:** `tools/sync-demo`, `composer install`, the CSS.
@@ -923,7 +923,7 @@ recipes' `src/` directories in its own step, where no earlier step can change th
 locally, from the repository root:
 
 ```sh
-{ git ls-files -z '*.php' ':(exclude)website/**'; git ls-files -z demo/bin/console demo/bin/phpunit packages/uxor/bin/uxor packages/uxor/dev/app/bin/console tools/sync-demo; } | xargs -0 -n1 php -l -f
+{ git ls-files -z '*.php' ':(exclude)website/**'; git ls-files -z demo/bin/console demo/bin/phpunit tools/sync-demo; } | xargs -0 -n1 php -l -f
 (
     cd demo
     dirs=(templates)
@@ -1044,13 +1044,13 @@ npm run test:e2e:diagnostics -- tests/e2e/smoke.spec.ts -g 'the index lists ever
 ```
 
 Each test writes `browser-diagnostics.json` beside `trace.zip` under `playwright-results/diagnostics/`, even on a pass.
-Read a test's artifact with the UXor Composer CLI from the repository root:
+Inspect the JSON directly (or with `jq`) to see profiled HTTP responses, failed requests and uncaught page errors:
 
 ```bash
-php packages/uxor/bin/uxor browser-diagnostics playwright-results/diagnostics/<test-result>/browser-diagnostics.json --format=json
+jq '.' playwright-results/diagnostics/<test-result>/browser-diagnostics.json
 ```
 
-The result lists profiled HTTP responses, failed requests and uncaught page errors. `requestId` links a failed request
+`requestId` links a failed request
 to its response when the browser received headers before the failure. Pick the exact token for the request you want.
 The same URL can appear in both a frame request and a history restoration. Read the profile in `demo/` after the run:
 
@@ -1070,8 +1070,8 @@ An empty response list can mean the server has collection disabled or the browse
 The `dropped` counts identify entries omitted from noisy captures. Use the Playwright trace for the action timeline.
 Use normal test runs to measure timings, since collecting profiles changes server work.
 
-The Composer package ships the same Playwright fixture and provides `uxor_browser_diagnostics` in Mate.
-See the [package operations guide](../packages/uxor/OPERATIONS.md#browser-diagnostics) for application setup.
+Consuming applications that want the same Playwright fixture and Mate tool can install the optional
+[`xormania/php-xor`](../INSTALL.md#optional-companion-packages) companion plugin.
 
 ## Hostile values in markup
 
@@ -1150,8 +1150,8 @@ fixture's pages and the recipe previews.
 CI and the release checks build the `frankenphp_prod` target for linux/amd64. The
 [image harness](../tools/tests/prod-image.sh) checks the opt-in and secret, health, PHP extensions,
 server root and locked runtime dependencies, and in a running container the lab index, the forms page, the
-layout fixture's pages and the recipe previews. It also checks the image excludes the website source and
-package development files. The website's own tests exercise its guides, catalog, HTML, Markdown and discovery
+layout fixture's pages and the recipe previews. It also checks the image excludes the website source.
+The website's own tests exercise its guides, catalog, HTML, Markdown and discovery
 metadata against the generated static files.
 
 The build context is the repository, read through `demo/Dockerfile.dockerignore` alone, an allow-list at every level:
@@ -1161,7 +1161,7 @@ below the root starts with a letter or a digit (`![a-z0-9]*/…`, never `!*/…`
 exclusion names the directory and everything below it (`x` and `x/**`), since a file is judged by the last pattern
 matching its own path; and `demo/` is admitted entry by entry (`!demo/<entry>`), so a developer's secrets key, local
 env file or editor folder stays out. The context check admits `tools/sync-demo` and `tools/kit/KitReader.php`,
-verifies the expected demo files and detects leaked repository metadata, website or package sources, guide files,
+verifies the expected demo files and detects leaked repository metadata, website sources, guide files,
 tests and machine-local files. It records whether the checkout is a clone or a linked worktree. A clone lets
 the harness inspect a real `.git/` directory. Every file in the
 context must be tracked by git or be a copy `tools/sync-demo` writes. CI builds from a clone, which holds only tracked
@@ -1245,60 +1245,10 @@ Here: [`fresh-install.sh`](../tools/tests/fresh-install.sh), [`docker-install.sh
 their shared steps [`install-scenario.sh`](../tools/tests/install-scenario.sh),
 [`check-fresh-app.sh`](../tools/tests/check-fresh-app.sh).
 
-## The Composer package
-
-This section checks the package being developed in the UXor checkout. The demo and the independent application
-fixture have separate roots and dependencies; neither supplies the configuration of an outside application using
-the released package. For that application, use [application testing](APPLICATION-TESTING.md) and the
-[installed package's operations](../packages/uxor/OPERATIONS.md).
-
-**Catches:** a `composer.json` that points at a moved path, a file the package needs left out of the archive or a
-development file let into it, an operation or Mate tool that reads outside its bounds, a tampered bundled reference,
-a CLI that no longer starts.
-
-From the repository root, run `composer install`, then `composer test` for the package suite under
-`packages/uxor/tests/`. It covers CLI and Mate operations, application wiring, development tooling and the
-generated references. `ReferenceBundleTest` exercises the generators on temporary source trees and checks
-that a stale output is reported without modifying it. After editing a guide, configuration default or catalog,
-run `composer docs:generate`, then `composer docs:check`. These commands refresh and verify the command and
-configuration references, website categories and discovery files, and the package's offline bundle. `packages/uxor/tools/check-package.py` builds the archive both installs receive with
-`git archive HEAD` (what GitHub serves; committed files only) and checks it against its own lists, independent of
-`.gitattributes`: the archive holds the files the script lists and every path `composer.json` declares, and nothing
-else: no development file, nothing outside the kit's root files, its recipes and the package's entries. The lists are
-the oracle for the export rules. CI's *Quick checks* runs archive verification and
-`php packages/uxor/tools/generate-reference.php --check`. The generator compares the bundled references byte for
-byte and checks the Composer install block against the package configuration. *Package* checks the command
-reference against the registered CLI and runs `python3 packages/uxor/tools/validate-composer.py`. This runs strict
-Composer validation and accepts the exact-version advisories for the release-matched Mago SDK and Symfony wiring.
-The job also exercises `php packages/uxor/bin/uxor list` and `catalog`.
-
-The package is also tested from the side of an application that uses it, in `packages/uxor/dev/`
-([its README](../packages/uxor/dev/README.md)). `check-package.py --consumer` installs the same archive as a Composer
-dependency in a copy of the independent consumer (`packages/uxor/dev/app`): Mate's initialization and discovery, the
-package's tools, references and skills, a repeated initialization, an update to a newer archive that keeps the
-consumer's own instructions and a custom component, then a production render without development dependencies. The
-Python tests in `packages/uxor/dev/tests/` check the development runner and the Mago and Serena providers without a
-real Docker engine: that the repository, package and application roots agree, and that a stale build or a failed
-health check is never reported as ready. *Package* runs both. The [fixture checks](../packages/uxor/dev/README.md#checks) describe the locked
-Chromium journey and production `/customers` check with recipes installed from the tested revision, and record
-which checks run in CI.
-[*Development images*](../.github/workflows/development-images.yml) checks the consumer's Docker stack on matching
-pushes and manual runs.
-
-**Catches, too:** a doc, recipe README or manifest changed without regenerating the references the package ships. The
-references record no commit, which a file cannot name for the commit that holds it: their `index.json` records the
-SHA-256 of each input and of all of them (`source.inputs_sha256`, `sha256sum`'s lines for the sorted input paths,
-hashed again), and the ref their repository links use (`source.ref`, the latest version heading in `CHANGELOG.md`
-unless `--ref` explicitly selects another ref).
-
-Here: [`packages/uxor/tests/`](../packages/uxor/tests/),
-[`check-package.py`](../packages/uxor/tools/check-package.py),
-[`phpunit.xml.dist`](../packages/uxor/phpunit.xml.dist), [`packages/uxor/dev/`](../packages/uxor/dev/).
-
 ## Repository security policy
 
-These controls govern contributions and publication to UXor. Applications using the kit or the Composer helper
-retain their own repository policies; the product's component-security and tool-execution contracts still apply.
+These controls govern contributions and publication to UXor. Applications using the kit retain their own
+repository policies; the product's component-security contracts still apply.
 
 **Catches:** a mutable external Action, privileged pull-request workflow, broad workflow permission, remote shell pipe,
 new executable rendering sink, tracked dependency or build output, stale supported-version table, or removal of the
@@ -1324,21 +1274,17 @@ The dependency-advisory workflow (`.github/workflows/audit.yml`) checks each npm
 | Project | Lockfile or importmap |
 |---|---|
 | Repository browser tests | `package-lock.json` |
-| Consumer browser checks | `packages/uxor/dev/package-lock.json` |
-| Package and its development tools | `composer.lock` |
+| Website | `website/composer.lock` |
 | Demo | `demo/composer.lock` |
-| Consumer harness | `packages/uxor/dev/app/composer.lock` |
 | CI PHPStan and its extensions | `tools/ci/phpstan/composer.lock` |
 | Demo's browser packages | `demo/importmap.php` |
-| Consumer harness's browser packages | `packages/uxor/dev/app/importmap.php` |
 
 It runs weekly on `dev` (started by the scheduled workflow on `main`), by hand on the selected branch, and on pull
 requests that change an audited manifest, lockfile or the workflow. On a pull request only the affected project's
 audit runs; a workflow change runs them all. The lockfile audits read the lockfiles without installing
 dependencies or executing project scripts; the importmap audits install dependencies but run no scripts. Each project reports its own result; captured failures have separate advisory-diagnostic
 artifacts, and one failed audit does not cancel the others. Dependabot proposes weekly updates for each audited lockfile
-against `dev`. The repository's Playwright version follows its pinned Docker browser image and is updated manually;
-the consumer browser checks install Chromium for their own Playwright version.
+against `dev`. The repository's Playwright version follows its pinned Docker browser image and is updated manually.
 `tools/tests/dependency-audit.test.mjs` checks the tracked-lockfile coverage and exercises the actual change-selection
 and audit shell steps with local fixtures.
 
@@ -1377,7 +1323,6 @@ ours in it may reflect a dependency release: read the versions it resolved befor
 | *Fresh install* | `symfony/ux-toolkit` at the minimum supported version (`UX_TOOLKIT_MINIMUM_VERSION`) | `symfony/skeleton` 7.4.\* and every other package, as for a new user | the composer steps' logs |
 | *Fresh install (Symfony Docker)* | the Symfony Docker template's commit, `symfony/ux-toolkit` at the minimum supported version (`UX_TOOLKIT_MINIMUM_VERSION`) | Symfony 8.1.\*, the template's FrankenPHP image (its own `Dockerfile`, by tag, pulled at build: not the demo's pinned one), every other package | the last line (`ok: Symfony …`) and the logs |
 | *Workflows*, *Contrast* | actionlint and ShellCheck by version and SHA-256; `package-lock.json` | Node 26's patch release | the job's log |
-| *Package* | the root `composer.lock`; PHP 8.4, pinned in the job (the package's minimum) | the PHP patch release; Composer 2's release | the install step's log |
 
 The moving parts are on purpose: the install jobs are the kit as a user installs it. The Toolkit is the exception: the
 fresh installs use the minimum supported version (`UX_TOOLKIT_MINIMUM_VERSION` in `ci.yml`), so the kit keeps installing
@@ -1658,14 +1603,14 @@ leaves the comparison at `dev`. A fork PR uses its actual target base and runs t
 After comparing paths, the *Changes* job asks [`tools/ci/lane-evidence.mjs`](../tools/ci/lane-evidence.mjs)
 which selected jobs have already passed on the same inputs. *Kit PHP*, *Toolkit browser verification*
 (`demo` in the CI plan), *Cross-browser verification* (`engines`) and *Production image* can reuse evidence for 14 days.
-Both *Fresh install* jobs (`fresh-install`), *Lint kit*'s two jobs (`lint-kit`) and *Package* can reuse evidence for 24 hours.
+Both *Fresh install* jobs (`fresh-install`) and *Lint kit*'s two jobs (`lint-kit`) can reuse evidence for 24 hours.
 CI result distinguishes browser lanes by their matrix jobs. The two static output checks, *Contrast* and *Workflows*
 run fresh when selected. *Tool tests* runs every time.
 
-**The 24-hour lanes.** The installs, Lint kit and Package resolve dependencies live: a fresh Symfony skeleton and
-Symfony Docker, the Toolkit and its packages, the consumer's packages from Packagist. Their evidence goes stale with
+**The 24-hour lanes.** The installs and Lint kit resolve dependencies live: a fresh Symfony skeleton and
+Symfony Docker, and the Toolkit from Packagist. Their evidence goes stale with
 time, not with the tree, so a pass counts for a day (`MAX_AGE_HOURS` in the tool, one table). `dev`'s daily run checks drift for
-fresh installs and Package without reusing their evidence. Lint kit runs when normal lane selection requests it. Within a day, a pass on the same tree
+fresh installs without reusing their evidence. Lint kit runs when normal lane selection requests it. Within a day, a pass on the same tree
 says what a run minutes later would say. One thing a reused *Fresh install (Symfony Docker, from GitHub)* does not
 re-prove: it downloaded GitHub's archive of another commit with the same tree, which holds the same files, so the
 download of this commit's archive is not checked again within those 24 hours.
@@ -1673,18 +1618,17 @@ download of this commit's archive is not checked again within those 24 hours.
 - **Inputs:** a lane's fingerprint hashes the commit's whole tree (`git ls-tree -r`), but only the path and mode of
   `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`, `SECURITY.md` and `.github/pull_request_template.md`, for the lanes
   that never read their content (they are export-ignored, the production image does not hold them, and the demo only
-  links them on GitHub; `EXCLUDED_FOR` in the tool ties each file to its lanes): *Package*'s references read
-  `CHANGELOG.md`'s latest version, so its content is *Package*'s input. Editing an excluded file keeps the lanes'
+  links them on GitHub; `EXCLUDED_FOR` in the tool ties each file to its lanes). Editing an excluded file keeps the lanes'
   fingerprints. Deleting it or changing its Git mode changes the fingerprint.
 - **Browser evidence.** Chromium, Firefox and WebKit use the same [checkout rules](../tools/ci/browser-checkout.patterns).
   Git applies those rules both to the runner's checkout and to the file list used to qualify a previous pass.
-  A package-only change, a root README correction or an edit to a release workflow can therefore reuse a verified
+  A website-only change, a root README correction or an edit to a release workflow can therefore reuse a verified
   browser run, including on a release branch or a stack. The demo renders previews from recipe READMEs.
   A recipe README, the shared browser recorder, a demo Playwright spec, the demo lock or the CI workflow can
   invalidate browser evidence. The website, including its navigation and templates, and the project guides
   (`INSTALL.md` and `docs/GUIDE.md`, for example) are outside the browser checkout. New paths outside the
   exclusions are included. A symlink or submodule makes browser qualification hash the whole tree.
-- **Playwright spec edits.** Kit PHP, Package, Production image, Lint kit and Fresh install can reuse their
+- **Playwright spec edits.** Kit PHP, Production image, Lint kit and Fresh install can reuse their
   previous passes after an edit to an existing Playwright spec under `tests/e2e/` or in a recipe's test suite.
   The spec's path and Git mode still count, so moving a spec or replacing it with a link triggers validation.
   The demo browser lanes count the contents of their specs. Release checks run the release-only specs in a separate checkout.
@@ -1750,7 +1694,7 @@ every run; *Contrast* and *Workflows* when `tools/ci-changes.sh` selects them. E
 (`!cancelled()`), and the last step writes each check's outcome to the job's outputs and the summary page: success,
 failure (naming the failed steps), skipped (not selected) or incomplete (a selected step did not run). The job fails
 when a selected check did not pass, and *CI result* reads the outcomes per lane, so a failed Contrast is never reported
-as a failed Workflows. *Static site* builds the documentation and checks it in a browser. *Runtime export* uses the demo's importmap packages to render the recipe previews. *Lint kit* and *Package* have independent jobs so their results can be reused.
+as a failed Workflows. *Static site* builds the documentation and checks it in a browser. *Runtime export* uses the demo's importmap packages to render the recipe previews. *Lint kit* has an independent job so its results can be reused.
 
 The setups count: a setup that did not succeed leaves every selected check *incomplete*, since the checks then ran on
 the runner image's own Node or PHP. *CI result* requires the job itself to have passed too: a red or cancelled *Quick
@@ -1758,7 +1702,7 @@ checks* whose outputs all say success (a failed setup, a lost summary) leaves it
 
 The checks share one workspace, so their order guards what they check. The *Workflows* checks run first, before any
 step runs repository code, and the release dry run comes before the release plan's own cases; then *Tool tests*' file
-checks (security policy, references, inventory, archive, names) before the tools' own cases; then *Contrast*. Each group
+checks (security policy, inventory, archive, names) before the tools' own cases; then *Contrast*. Each group
 starts with the same guard, `git status --porcelain --untracked-files=no` and `git diff --quiet HEAD`: a tracked file
 that differs from the commit on disk, rewritten by an earlier step's repository code, fails that check, so no check
 validates a restored file while Git keeps another blob for a release to run. The guards take well under a second each;
@@ -1773,8 +1717,8 @@ branch and `main`, so a new branch rebuilt from main's stale cache). CI's *Build
 test a run executes, holds a token that can write a package. A failed write never fails CI. `monthly.yml` and
 `release-checks.yml` read the same tags and write none; a workflow that reads a cache no build writes fails
 `tools/tests/workflow-cache.test.mjs`. Only CI writes it: a local build reads it, never pushes, since a local checkout can hold
-`.env.local` (`demo/Dockerfile.dockerignore` keeps it out of the image anyway). The package holds the test host's and
-the Mago Serena image's build-cache layers; make it public once, in the package's settings, so it does not count
+`.env.local` (`demo/Dockerfile.dockerignore` keeps it out of the image anyway). The package holds the test host's
+build-cache layers; make it public once, in the package's settings, so it does not count
 against private package storage.
 
 CI records its own numbers, report only, so a later change to the shards, workers, caches or setup can be measured
@@ -1952,7 +1896,7 @@ The attempts come from one of three places:
 | CI browser lanes, monthly *Browsers*, *Release checks* | each failed attempt, retry-recovered ones included (`playwright-summary.mjs`) | `docker compose logs --timestamps php` | `jev-input-ci-<browser>-<shard>-…`, `jev-input-monthly-<kind>-<browser>-<shard>-…`, `jev-input-release-checks-<lane>-chromium-…` |
 | *Kit PHP* | each failed PHPUnit test, from its JUnit report ([`junit-attempts.mjs`](../tools/ci/junit-attempts.mjs)) | `demo/var/log/test.log` | `jev-input-ci-phpunit-…` |
 | *Tool tests* | each failed case, from Node's JUnit report (`--test-reporter=junit` beside the console's TAP): file and line from the failure's stack, a case named with its `describe()` and `t.test()` suites | none | `jev-input-ci-tools-…` |
-| *Changes*, *Lint kit*, *Importmap packages*, *Static site*, *Runtime export*, *Fresh install*, *Fresh install (Symfony Docker, from GitHub)*, *Contrast*, *Workflows*, *Package*; monthly *PHP coverage and mutants*; `audit.yml`'s *npm audit*, *composer audit* and *importmap audit*; `metadata.yml`'s *Mentions*; `release.yml`'s install check, tag and release; `pages.yml`'s build | the step that failed the job, one attempt ([`step-attempts.mjs`](../tools/ci/step-attempts.mjs)): its name and command, read from the workflow, and the lines of its log that the policy's `error_pattern` selects, with the last 5, numbered, within the policy's 16 KiB error budget | none | `jev-input-<workflow>-<job id>-…` |
+| *Changes*, *Lint kit*, *Importmap packages*, *Static site*, *Runtime export*, *Fresh install*, *Fresh install (Symfony Docker, from GitHub)*, *Contrast*, *Workflows*; monthly *PHP coverage and mutants*; `audit.yml`'s *npm audit*, *composer audit* and *importmap audit*; `metadata.yml`'s *Mentions*; `release.yml`'s install check, tag and release; `pages.yml`'s build | the step that failed the job, one attempt ([`step-attempts.mjs`](../tools/ci/step-attempts.mjs)): its name and command, read from the workflow, and the lines of its log that the policy's `error_pattern` selects, with the last 5, numbered, within the policy's 16 KiB error budget | none | `jev-input-<workflow>-<job id>-…` |
 
 A step whose log Jev reads captures it one way, which the tool's cases check in every workflow: it has an `id`, its
 `run` starts with `set -o pipefail`, and its command's output goes through `2>&1 | tee "$RUNNER_TEMP/jev-<id>.log"`.
@@ -2139,10 +2083,10 @@ GitHub, then looks up the recorded merge commit's two parents. The first must be
 be that producing run's immutable `head_sha` (Actions reports the PR head here, not the synthetic merge SHA).
 The artifact name must match those independently verified parents. The recorded merge's tree must match its
 producer head's tree. The next run compares that tree with its prospective merge. Changes limited to the website,
-documentation, packaged references, or the root Composer `docs:check` and `docs:generate` scripts can reuse the
-pass. Changes to a runtime input, including the package browser recorder, the release workflow and its tools,
-require a fresh run. A moved base, a fork producer, stale or missing evidence, or a tree whose inputs cannot be
-compared also requires a fresh run.
+documentation, or `tools/llms-txt.mjs` and its test can reuse the
+pass. Changes to a runtime input, including `tests/e2e/browser-diagnostics.mjs`, `tests/e2e/browser-capture.mjs`,
+the release workflow and its tools, require a fresh run. A moved base, a fork producer, stale or missing evidence,
+or a tree whose inputs cannot be compared also requires a fresh run.
 
 The workflow resolves the expected target once. Its checkout independently trusts only the immutable triggering
 event SHA (for the daily run, the `dev` commit it was started on); the resolver output cannot select another revision

@@ -291,14 +291,14 @@ test('scans the standalone publisher and its HTML while keeping Markdown source 
 });
 
 test('reads an executable without an extension in the language it names', () => {
-    const files = [{ path: 'packages/uxor/bin/uxor', source: '#!/usr/bin/env php\n<?php\nshell_exec($command);\n', extension: '.php' }];
-    assert.match(sinkProblems(files, []).join('\n'), /packages\/uxor\/bin\/uxor:3: unreviewed php-process-execution/);
+    const files = [{ path: 'website/bin/build', source: '#!/usr/bin/env php\n<?php\nshell_exec($command);\n', extension: '.php' }];
+    assert.match(sinkProblems(files, []).join('\n'), /website\/bin\/build:3: unreviewed php-process-execution/);
     assert.deepEqual(sinkProblems([{ ...files[0], extension: undefined }], []), []);
 });
 
 test('finds Symfony Process as PHP process execution', () => {
     const files = [{
-        path: 'packages/uxor/src/Runner.php',
+        path: 'data-table/src/Runner.php',
         source: '<?php\n$a = new Process($argv);\n$b = new PhpProcess($code);\n$c = Process::fromShellCommandline($line);\n$d->run();\n',
     }];
     const output = sinkProblems(files, []).join('\n');
@@ -314,19 +314,17 @@ test('rejects tracked dependency, cache and browser-result paths', () => {
     assert.match(output, /node_modules/);
     assert.match(output, /demo\/public\/assets/);
     assert.match(output, /playwright-results/);
-    assert.deepEqual(generatedPathProblems(['packages/uxor/src/Operations.php', 'composer.lock', 'demo/src/vendor.php']), []);
+    assert.deepEqual(generatedPathProblems(['demo/src/vendor.php']), []);
     const composer = generatedPathProblems([
         'vendor/autoload.php',
         'website/vendor/autoload.php',
         'website/.phpunit.cache/test-results',
-        'packages/uxor/.phpunit.cache/test-results',
-        'packages/uxor/tools/__pycache__/check-package.cpython-313.pyc',
+        'tools/__pycache__/check.cpython-313.pyc',
     ]).join('\n');
     assert.match(composer, /__pycache__/);
     assert.match(composer, /website\/vendor\/autoload\.php/);
     assert.match(composer, /website\/\.phpunit\.cache/);
     assert.match(composer, /^vendor\/autoload\.php: /m);
-    assert.match(composer, /packages\/uxor\/\.phpunit\.cache/);
 });
 
 test('requires SECURITY to support the latest released series', () => {
@@ -339,15 +337,16 @@ test('component ownership may differ while the final trust-control block retains
     const protectedPaths = [
         '/.agents/',
         '/.claude/',
-        '/.codex/',
-        '/.mcp.json',
-        '/packages/uxor/bin/uxor-mago',
-        '/tools/mago',
         '/.github/',
         '/AGENTS.md',
         '/SECURITY.md',
+        '/tools/check-companions.mjs',
+        '/tools/check-kit-archive.mjs',
+        '/tools/ci-changes.sh',
+        '/tools/ci/lane-evidence.mjs',
         '/tools/security-policy.mjs',
         '/tools/security-sinks.json',
+        '/tools/tests/check-kit-archive.test.mjs',
         '/tools/tests/security-policy.test.mjs',
     ];
     const policy = (maintainers, components = []) => [
@@ -389,10 +388,10 @@ test('component ownership may differ while the final trust-control block retains
     }
 });
 
-test('the agent setup is a trust control like AGENTS.md: requiredOwners and CODEOWNERS protect it', () => {
+test('the agent setup and CI lane controls are trust controls like AGENTS.md: requiredOwners and CODEOWNERS protect them', () => {
     const source = readFileSync(new URL('../../.github/CODEOWNERS', import.meta.url), 'utf8');
     const rule = (line, path) => line.replace(/\s+#.*$/, '').trim().split(/\s+/)[0] === path;
-    const agentSetup = ['/AGENTS.md', '/.agents/', '/.claude/', '/.codex/', '/.mcp.json', '/tools/mago', '/packages/uxor/bin/uxor-mago'];
+    const agentSetup = ['/AGENTS.md', '/.agents/', '/.claude/', '/tools/ci-changes.sh', '/tools/ci/lane-evidence.mjs'];
     // CODEOWNERS has the rule, and requiredOwners lists the path: without the rule, the policy reports it missing.
     const unprotected = agentSetup.filter((path) => !source.split('\n').some((line) => rule(line, path)));
     const unrequired = agentSetup.filter((path) => {

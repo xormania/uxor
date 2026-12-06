@@ -9,7 +9,7 @@
 //   llms.txt, so work merged since (a recipe not released yet) never appears in it. The tags must be fetched.
 // - FOR-AGENTS.md, *Which recipe*: the table between the `recipes:start` and `recipes:end` comments.
 // - website/resources/recipe-categories.json: the current checkout’s categories and recipe names, in display order.
-// - Each recipe README: the current published page and the installed package lookup beside its Toolkit installation directive.
+// - Each recipe README: the published catalog link and revision installation guide link beside its Toolkit installation directive.
 //
 // It also checks that FOR-AGENTS.md and docs/PROJECT-AGENTS-SNIPPET.md name only recipes that exist
 // (`ux:install <name>`, `<name>/README.md` links), and the plans' status (docs/PLAN-*.md front matter and the
@@ -81,14 +81,14 @@ if (missing.length || unknown.length || twice.length) {
 const ships = (name) => recipes.includes(name) && listed.includes(name);
 
 // --- llms.txt
-const guides = Object.values(JSON.parse(read('packages/uxor/resources/guides.json')));
+const guides = Object.values(JSON.parse(read('website/resources/guides.json')));
 const guideSections = Map.groupBy(guides, (guide) => guide.section ?? 'Guides');
 const lines = [
     `# ${kit.name}`,
     '',
     `> ${manifest.description}`,
     '',
-    `The Composer Dev Package provides setup, instructions and diagnostics for Symfony applications and their coding agents. The UXor Symfony UX Toolkit supplies recipes that copy source files into the application. Each recipe documents its use and any component API.`,
+    `The UXor Symfony UX Toolkit supplies recipes that copy source files directly into your Symfony application. Each recipe documents its use and any component API.`,
     '',
     `The links below point at release \`${ref}\`, the version this file was written for: install it with \`--kit=${kit.homepage}:${ref}\`.`,
     '',
@@ -114,12 +114,15 @@ for (const group of groups) {
     }
     lines.push('');
 }
+const optionalDocs = [
+    ...(!guides.some((guide) => guide.file === 'CHANGELOG.md') ? [`- [Changelog](${raw}/CHANGELOG.md): what each version changes`] : []),
+    `- [Security](${raw}/SECURITY.md): reporting a vulnerability`,
+    `- [Contributing](${raw}/CONTRIBUTING.md): developing the kit: project boundaries, conventions and checks`,
+];
 lines.push(
     '## Optional',
     '',
-    `- [Changelog](${raw}/CHANGELOG.md): what each version changes`,
-    `- [Security](${raw}/SECURITY.md): reporting a vulnerability`,
-    `- [Contributing](${raw}/CONTRIBUTING.md): developing the kit and Composer package: project boundaries, conventions and checks`,
+    ...optionalDocs,
     '',
 );
 const llms = released ?? lines.join('\n');
@@ -235,8 +238,18 @@ for (const recipe of recipes) {
         continue;
     }
     const newline = current.match(/\r?\n/)?.[0] ?? '\n';
-    const note = `[Find this recipe in the latest published catalog](${kit.pages}?recipe=${recipe}#recipes). To install \`${recipe}\` from this revision, follow the [kit installation guide](../INSTALL.md#choosing-a-revision). With the Composer dev package, \`vendor/bin/uxor component ${recipe} --format=json\` reads the bundled recipe manifest offline. <!-- recipe-source-note -->`;
+    const note = `[Find this recipe in the latest published catalog](${kit.pages}?recipe=${recipe}#recipes). To install \`${recipe}\` from this revision, follow the [kit installation guide](../INSTALL.md#choosing-a-revision). <!-- recipe-source-note -->`;
     outputs.push([path, current.replace(installation, `::: installation${newline}${newline}${note}`)]);
+}
+// Shipped kit entry docs (README.md, INSTALL.md) keep repository links pinned to the release ref, never moving refs.
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const repoBlobRef = new RegExp(`(${escapeRegex(kit.homepage)}/blob/)(?:\\d+\\.\\d+\\.\\d+|main|master|dev|HEAD)(/)`, 'g');
+for (const entryDoc of ['README.md', 'INSTALL.md']) {
+    if (!existsSync(join(root, entryDoc))) {
+        continue;
+    }
+    const current = read(entryDoc);
+    outputs.push([entryDoc, current.replace(repoBlobRef, `$1${ref}$2`)]);
 }
 if (process.argv.includes('--check')) {
     for (const [path, output] of outputs) {
